@@ -101,6 +101,8 @@ const mat = n => D().materials.find(m => m.name === n);
   await step('product template in the piece editor: pieces + accessory + labor → live cost; saved', async () => {
     nav('products'); click('[data-act=newProduct]'); await sleep(5);
     setv('#ie_name', 'كومود 3 أدراج'); setv('#ie_cat', 'غرف نوم', 'change');
+    assert(!$('#ie_pieces .piece'), 'a new product starts without pieces (pieces are optional)');
+    click('[data-act=ieAddPiece]'); await sleep(5);
     const ply = mat('كونتر أرو 18 مم');
     setv('[data-change=ieMat][data-ix="0"]', ply.id, 'change'); await sleep(5);
     setv('[data-live=ie][data-ix="0"][data-f=name]', 'جنب'); setv('[data-live=ie][data-ix="0"][data-f=count]', '2');
@@ -330,8 +332,9 @@ const mat = n => D().materials.find(m => m.name === n);
     assert(a && a.href.includes('wa.me/201099887766') && decodeURIComponent(a.href).includes('الباقي: 40,000'), a && a.href);
   });
   await step('send the picture: computer → picture copied + open the customer chat', async () => {
-    w.LOADED[w.H2C] = Promise.resolve();
-    w.html2canvas = () => Promise.resolve({ toBlob: cb => cb(new w.Blob(['png'], { type: 'image/png' })) });
+    w.LOADED[w.HTI] = Promise.resolve();
+    w.htmlToImage = { getFontEmbedCSS: () => Promise.resolve(''),
+      toCanvas: () => Promise.resolve({ width: 10, getContext: () => ({ getImageData: () => null }), toBlob: cb => cb(new w.Blob(['png'], { type: 'image/png' })) }) };
     let wrote = 0; w.ClipboardItem = function (o) { this.o = o; };
     w.navigator.clipboard = { write: () => { wrote++; return Promise.resolve(); }, writeText: () => Promise.resolve() };
     w.matchMedia = () => ({ matches: false });
@@ -390,6 +393,45 @@ const mat = n => D().materials.find(m => m.name === n);
     const v = w.eval('S.data.version'); w.eval("S.data.version = '1.0.1'");
     const r = await w.eval("run('saveOrder', {})"); assert(r === null && $$('.toast.err').some(t => t.textContent.includes('بيتحدّث')), 'blocked');
     w.eval("S.data.version = '" + v + "'"); assert(w.verLess('1.0.9', '1.1.0') && !w.verLess('1.1.0', '1.1.0') && !w.verLess('1.2.0', '1.1.0'), 'compare');
+  });
+  // ---- 2026-11-30: items typed as "name price", statement with prices, delivered straight away, edited after delivery
+  let QID;
+  await step('quick lines: "غرفة نوم ٥٧٠٠٠ …" → 4 items with prices; total = sum', async () => {
+    nav('orders'); click('[data-act=newOrder]'); await sleep(5);
+    setv('#odc_name', 'عميل البنود'); setv('#odc_phone', '01055556666'); setv('#od_title', 'جهاز عروسة');
+    $('#od_bulk').value = 'غرفه نوم  ٥٧٠٠٠\nسفره ٢٥٠٠٠\nنيش ١٧٠٠٠\nغرفه اطفال ٤٠٠٠٠';
+    click('[data-act=odBulk]'); await sleep(5);
+    assert(w.eval('S.draft.items.length') === 4 && w.eval('S.draft.items[0].unit_price') === '57000' && w.eval('S.draft.items[3].name') === 'غرفه اطفال', 'parsed');
+    assert(text('#od_money').includes('139,000'), 'total live ' + text('#od_money'));
+    setv('#od_paynow', '50000');
+    click('[data-act=odConfirm]'); await sleep(80);
+    const o = D().orders[0]; QID = o.id;
+    assert(o.total === 139000 && o.remaining === 89000 && o.items.length === 4, JSON.stringify([o.total, o.remaining]));
+    click('[data-act=closeModal]');
+  });
+  await step('statement: each item with its price under the order, total at the end; date day/month/year', async () => {
+    w.eval(`go('statement', 'o:${QID}')`); await sleep(5);
+    const t = text('#doc');
+    assert(t.includes('جهاز عروسة') && t.includes('غرفه نوم') && t.includes('57,000') && t.includes('25,000') && t.includes('139,000') && t.includes('89,000'), t.slice(0, 400));
+    assert($$('#doc .st-line').length === 4 && $$('#doc .st-price').length === 4, 'one line per item with a price');
+    const today = w.eval('today()').split('-'); assert(t.includes(today[2] + '/' + today[1] + '/' + today[0]), 'date d/m/y');
+    const a = $$('.doc-actions a').find(x => x.href.includes('wa.me'));
+    assert(a && decodeURIComponent(a.href).includes('غرفه نوم: 57,000'), 'text message lists items with prices');
+  });
+  await step('items without pieces are delivered straight away (no production step)', async () => {
+    w.eval(`go('order', '${QID}')`); await sleep(5);
+    assert(text().includes('من غير تصنيع') && !$('[data-act=ordProduce]'), 'no production needed');
+    click('[data-act=ordDeliver]'); await sleep(5); click('#dlGo'); await sleep(60);
+    assert(D().orders.find(x => x.id === QID).status === 'delivered', 'delivered');
+  });
+  await step('a delivered order is still fully editable; money recomputed', async () => {
+    click('[data-act=ordEdit]'); await sleep(5);
+    assert(w.eval('S.draft.items.length') === 4, 'editor');
+    click('[data-act=odDelItem][data-i="2"]'); await sleep(5); click('#modalRoot .btn-danger'); await sleep(5);
+    setv('[data-live=odi][data-i="0"][data-f=unit_price]', '60000');
+    click('[data-act=odSave]'); await sleep(80);
+    const o = D().orders.find(x => x.id === QID);
+    assert(o.status === 'delivered' && o.items.length === 3 && o.total === 125000 && o.remaining === 75000, JSON.stringify([o.status, o.items.length, o.total, o.remaining]));
   });
   await step('no script errors', () => { assert(!errors.length, errors.join('\n')); });
   console.log(`\n${pass} passed, ${fail} failed (${fetches} server calls)\n`);

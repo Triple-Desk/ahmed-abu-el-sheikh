@@ -150,7 +150,8 @@ function countsAsSale(o) { return ['confirmed', 'production', 'ready', 'delivere
 /* ---------- dates ---------- */
 function fmtDate(s) { if (!s) return ''; var p = String(s).slice(0, 10).split('-'); return p.length === 3 ? '<span class="num">' + p[2] + '/' + p[1] + '/' + p[0] + '</span>' : esc(s); }
 /** Date on customer documents: a slash that never splits (pictures and PDFs render it in one piece). */
-function docDate(s) { if (!s) return ''; var p = String(s).slice(0, 10).split('-'); return p.length === 3 ? '<span class="num">' + p[2] + '\u2215' + p[1] + '\u2215' + p[0] + '</span>' : esc(s); }
+/** Customer documents: day / month / year, always left-to-right (20/11/2026). */
+function docDate(s) { if (!s) return ''; var p = String(s).slice(0, 10).split('-'); return p.length === 3 ? '<span class="num" dir="ltr">' + p[2] + '/' + p[1] + '/' + p[0] + '</span>' : esc(s); }
 /** Numbers like AS-0001 kept in one piece (also inside generated pictures). */
 function nb(s) { return esc(String(s || '')).replace(/-/g, '\u2011'); }
 function plainDate(s) { if (!s) return ''; var p = String(s).slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : String(s); }
@@ -210,7 +211,7 @@ function api(action, payload, requestId) {
 function setBusy(on) { S.busy = on; document.getElementById('busybar').classList.toggle('on', !!on); }
 /** Run a write once; buttons locked while running; the same requestId on retry never duplicates. */
 /* Writes that need server 1.1.0 (agreed totals, editing payments, customer payments) wait until it is live. */
-var NEEDS_SERVER = { saveOrder: '1.1.0', addCustomerPayment: '1.1.0', editPayment: '1.1.0', confirmOrder: '1.1.0' };
+var NEEDS_SERVER = { saveOrder: '1.2.0', deliverOrder: '1.2.0', addCustomerPayment: '1.1.0', editPayment: '1.1.0', confirmOrder: '1.1.0' };
 function verLess(a, b) { a = String(a || '0').split('.').map(Number); b = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0); } return false; }
 function run(action, payload, opts) {
   opts = opts || {};

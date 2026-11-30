@@ -27,7 +27,7 @@ function productCard(p) {
     (c.warnings.length ? '<span class="flag badge b-warn">' + ic('alert', 'sm') + '</span>' : '') +
     '<span class="stock-pill ' + (st > 0 ? 'ok' : 'out') + '">' + ic('box', 'sm') + 'في المخزن <span class="num">' + fmt(st, 0) + '</span></span></div>' +
     '<div class="pbody"><div class="pname">' + esc(p.name) + '</div><div class="faint">' + esc(p.category || 'بدون نوع') + '</div>' +
-    '<div class="pmeta"><span>التكلفة</span><span class="num">' + fmt(c.total, 0) + '</span></div>' +
+    '<div class="pmeta"><span>التكلفة</span>' + (n(c.total) > 0 ? '<span class="num">' + fmt(c.total, 0) + '</span>' : '<span class="faint">—</span>') + '</div>' +
     '<div class="pmeta"><span>السعر</span><span class="pprice">' + money(p.selling_price, 0) + '</span></div>' +
     '<div style="margin-top:auto;padding-top:4px">' + marginBadge(c) + '</div></div></div>';
 }
@@ -102,7 +102,7 @@ VIEWS.product = function (id) {
   h += pieces.length ? '<div class="card tscroll"><table class="t"><thead><tr><th>القطعة</th><th class="n">العدد</th><th class="n">المقاس (سم)</th><th>الخامة</th></tr></thead><tbody>' + pieces.map(function (l) {
     var m = mm[l.material_id] || {};
     return '<tr><td><b>' + esc(l.name || 'قطعة') + '</b>' + (l.notes ? '<div class="faint">' + esc(l.notes) + '</div>' : '') + '</td><td class="n num">' + fmt(l.count, 0) + '</td><td class="n"><span class="num">' + dimsText(l, m) + '</span></td><td>' + esc(m.name ? matLabel(m) : '—') + '</td></tr>';
-  }).join('') + '</tbody></table></div>' : '<div class="card empty">لسه مفيش قطع.</div>';
+  }).join('') + '</tbody></table></div>' : '<div class="card empty">المنتج بالاسم والسعر بس — القطع اختيارية.</div>';
   if (items.length) {
     h += '<div class="sect"><h2>إكسسوارات وتشطيب (للقطعة الواحدة)</h2></div><div class="card tscroll"><table class="t"><tbody>' + items.map(function (l) {
       var m = mm[l.material_id] || {};
@@ -140,7 +140,7 @@ function costCard(c, price, qty, title) {
   var cls = ['', 'c2', 'c3', 'c4'];
   keys.forEach(function (k, i) { h += bar(k, c.by_cat[k], tot, cls[i % 4]); });
   if (n(c.labor_cost) > 0) h += bar('مصنعية وشغل بره', c.labor_cost, tot, 'c4');
-  if (!keys.length && !(n(c.labor_cost) > 0)) h += '<div class="faint">لسه مفيش تكلفة — ضيف القطع والخامات.</div>';
+  if (!keys.length && !(n(c.labor_cost) > 0)) h += '<div class="faint">مفيش تكلفة متسجلة — القطع والخامات اختيارية (من غيرها الربح = السعر كله).</div>';
   h += '</div><div class="mt">' + kv('الخامات', money(c.material_cost)) + kv('المصنعية والشغل', money(c.labor_cost)) +
     '<div class="kv total"><span>إجمالي التكلفة</span><span>' + money(c.total) + '</span></div>';
   if (price !== undefined) {
@@ -205,7 +205,7 @@ function startItemEditor(mode, src, idx) {
       image_id: src.image_id || '', image_url: src.image_url || src.preview || '', image: src.image || null, removeImage: false,
       item_id: src.id || '', made: src.made || 0 };
   }
-  if (!S.idraft.lines.length && !src.id && !src.name) S.idraft.lines.push(newPiece());
+  if (mode !== 'product' && !S.idraft.lines.length && !src.id && !src.name) S.idraft.lines.push(newPiece());   // a product can be just a name and a price
   go('itemEdit');
 }
 function lastMaterial(type) {
@@ -245,17 +245,18 @@ VIEWS.itemEdit = function () {
     photoField('ie', d.image_url, isP ? 'صورة المنتج (اختياري)' : 'صورة / تصميم (اختياري)') + '</div>';
 
   // pieces
-  h += '<div class="sect"><h2>القطع والمقاسات</h2><span class="faint">لكل قطعة واحدة من ' + (isP ? 'المنتج' : 'البند') + ' — المقاسات بالسنتيمتر</span></div><div class="pieces" id="ie_pieces">';
+  if (isP && !d.lines.length) h += '<div class="callout info mt">' + ic('sofa', 'sm') + '<div>تقدر تحفظ المنتج بالاسم والسعر بس. القطع والخامات والمصنعية اختيارية — ضيفها لو عايز السيستم يحسب التكلفة والربح.</div></div>';
+  h += '<div class="sect"><h2>القطع والمقاسات <span class="faint" style="font-weight:400">(اختياري)</span></h2><span class="faint">لكل قطعة واحدة من ' + (isP ? 'المنتج' : 'البند') + ' — المقاسات بالسنتيمتر</span></div><div class="pieces" id="ie_pieces">';
   d.lines.forEach(function (l, i) { if (l.ltype === 'piece') h += pieceRow(l, i); });
   h += '</div><button class="btn btn-soft btn-block mt" data-act="ieAddPiece">' + ic('plus', 'sm') + 'إضافة قطعة</button>';
 
   // accessories
-  h += '<div class="sect"><h2>إكسسوارات وتشطيب</h2><span class="faint">مفصلات، مقابض، بويات، إسفنج، قماش…</span></div><div class="pieces">';
+  h += '<div class="sect"><h2>إكسسوارات وتشطيب <span class="faint" style="font-weight:400">(اختياري)</span></h2><span class="faint">مفصلات، مقابض، بويات، إسفنج، قماش…</span></div><div class="pieces">';
   d.lines.forEach(function (l, i) { if (l.ltype === 'item') h += accRow(l, i); });
   h += '</div><button class="btn btn-soft btn-block mt" data-act="ieAddAcc">' + ic('plus', 'sm') + 'إضافة إكسسوار / تشطيب</button>';
 
   // labor
-  h += '<div class="sect"><h2>مصنعية وشغل بره</h2><span class="faint">فلوس للقطعة الواحدة</span></div><div class="card pad">';
+  h += '<div class="sect"><h2>مصنعية وشغل بره <span class="faint" style="font-weight:400">(اختياري)</span></h2><span class="faint">فلوس للقطعة الواحدة</span></div><div class="card pad">';
   d.labor.forEach(function (x, i) {
     var kinds = costKinds().slice(); if (x.kind && kinds.indexOf(x.kind) < 0) kinds.push(x.kind);
     h += '<div class="combo mb"><select class="inp" data-change="ieLabor" data-lab="' + i + '" data-f="kind">' + selOpts(kinds, x.kind) + '</select>' +

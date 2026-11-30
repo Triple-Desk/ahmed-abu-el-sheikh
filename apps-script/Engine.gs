@@ -233,7 +233,6 @@ function productCost_(product, lines, materials, settings) {
   var out = { materials: c.materials, material_cost: g.material_cost, labor_cost: g.labor_cost, total: g.total_cost,
               by_cat: g.by_cat, lines: g.lines, warnings: c.warnings, price: price, profit: r2_(price - g.total_cost),
               margin: price > 0 ? r4_((price - g.total_cost) / price) : null };
-  if (!(lines || []).length) out.warnings.push('لسه مفيش قطع أو خامات للمنتج');
   return out;
 }
 

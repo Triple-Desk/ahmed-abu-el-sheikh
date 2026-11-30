@@ -503,14 +503,69 @@ t('paying more than owed: oldest balances first, the rest stays as credit', () =
   const other = D.customers.find(x => x.phone === '01112223334');
   bad('addCustomerPayment', { customer_id: other.id, amount: 5, order_id: B.id }, /مش للعميل/);
 });
-t('delivered order: prices and details still editable, pieces that left can not change', () => {
+t('delivered order: anything can be edited later; only the money is recomputed, stock never moves', () => {
   const o = ord(O1.id); assert.strictEqual(o.status, 'delivered');
   const p = orderPayload(o, { discount: 0 }); p.items[0].unit_price = 7000; ok('saveOrder', p); data();
   near(ord(O1.id).items_total, 17000); near(ord(O1.id).total, 17000);
-  const p2 = orderPayload(ord(O1.id)); p2.items[0].qty = 1; bad('saveOrder', p2, /اتسلم/);
-  const p3 = orderPayload(ord(O1.id)); p3.items.push({ name: 'زيادة', qty: 1 }); bad('saveOrder', p3, /اتسلم/);
-  const p4 = orderPayload(ord(O1.id)); p4.items.pop(); bad('saveOrder', p4, /اتسلم/);
-  const p5 = orderPayload(ord(O1.id), { discount: 1300 }); ok('saveOrder', p5); data(); near(ord(O1.id).total, 15700);
+  const plyStock = mat('كونتر أرو 18 مم').stock, moves = D.movements.length, paid = ord(O1.id).paid;
+  const p2 = orderPayload(ord(O1.id)); p2.items[0].qty = 1; p2.items.push({ name: 'نيش', qty: 1, unit_price: 17000 }); ok('saveOrder', p2); data();
+  let x = ord(O1.id);
+  assert.strictEqual(x.status, 'delivered'); assert.strictEqual(x.items.length, 3);
+  near(x.items_total, 7000 + 10000 * 0 + x.items[1].qty * x.items[1].unit_price + 17000);
+  near(x.remaining, x.total - paid, 'remaining recomputed');
+  x.items.forEach(it => { assert.strictEqual(it.out_item + it.out_product, it.qty, 'still fully delivered'); assert.strictEqual(it.made_qty, it.out_item); });
+  near(mat('كونتر أرو 18 مم').stock, plyStock, 'no stock move'); assert.strictEqual(D.movements.length, moves, 'no movement');
+  const p4 = orderPayload(x); p4.items.pop(); ok('saveOrder', p4); data(); assert.strictEqual(ord(O1.id).items.length, 2);
+  const p5 = orderPayload(ord(O1.id), { discount: 1300 }); ok('saveOrder', p5); data(); near(ord(O1.id).total, ord(O1.id).items_total - 1300);
+});
+t('cancelled orders can be edited too and stay cancelled', () => {
+  const r = ok('saveOrder', { customer: { name: 'عميل ملغي', phone: '01011112222' }, items: [{ name: 'سفرة', qty: 1, unit_price: 25000 }], confirm: true }); data();
+  ok('cancelOrder', { id: r.result.id }); data();
+  const p = orderPayload(ord(r.result.id)); p.items[0].unit_price = 20000; p.items.push({ name: 'نيش', qty: 1, unit_price: 17000 });
+  ok('saveOrder', p); data();
+  const c = ord(r.result.id); assert.strictEqual(c.status, 'cancelled'); near(c.total, 37000); assert.strictEqual(c.items.length, 2);
+});
+t('a produced item can still be removed or reduced on an open order', () => {
+  const r = ok('saveOrder', { customer: { name: 'عميل إنتاج', phone: '01033334444' }, confirm: true,
+    items: [{ name: 'دولاب', qty: 2, unit_price: 9000, lines: [{ ltype: 'piece', name: 'جنب', material_id: mat('كونتر أرو 18 مم').id, count: 2, length: 220, width: 60 }] }, { name: 'سرير', qty: 1, unit_price: 6000 }] }); data();
+  let o = ord(r.result.id);
+  ok('recordProduction', { target: 'order', item_id: o.items[0].id, qty: 2, materials: [] }); data(); o = ord(o.id);
+  const p = orderPayload(o); p.items[0].qty = 1; ok('saveOrder', p); data(); o = ord(o.id); near(o.total, 15000);
+  const p2 = orderPayload(o); p2.items.shift(); ok('saveOrder', p2); data(); o = ord(o.id);
+  assert.strictEqual(o.items.length, 1); near(o.total, 6000);
+});
+
+console.log('\nItems by name and price only (no pieces)');
+t('the owner\'s example: bedroom 57,000 / dining 25,000 / niche 17,000 / kids room 40,000 — total = sum, recomputed on every edit', () => {
+  const r = ok('saveOrder', { customer: { name: 'عميل سريع', phone: '01055556666' }, title: 'جهاز عروسة', confirm: true, deposit: { amount: 50000, method: 'cash' },
+    items: [{ name: 'غرفة نوم', qty: 1, unit_price: 57000 }, { name: 'سفرة', qty: 1, unit_price: 25000 }, { name: 'نيش', qty: 1, unit_price: 17000 }, { name: 'غرفة أطفال', qty: 1, unit_price: 40000 }] });
+  data(); let o = ord(r.result.id);
+  near(o.total, 139000); near(o.remaining, 89000); near(o.est_cost, 0); near(o.est_profit, 139000);
+  const p = orderPayload(o); p.items[1].unit_price = 30000; ok('saveOrder', p); data(); o = ord(o.id);
+  near(o.total, 144000); near(o.remaining, 94000);
+  // no pieces → no production needed: delivered straight away, materials untouched
+  const moves = D.movements.filter(m => m.item_type === 'material').length;
+  const d = ok('deliverOrder', { id: o.id }); data(); o = ord(o.id);
+  assert.strictEqual(o.status, 'delivered'); assert.strictEqual(d.result.direct.length, 4);
+  o.items.forEach(it => { assert.strictEqual(it.out_item, 1); assert.strictEqual(it.made_qty, 1); });
+  assert.strictEqual(D.movements.filter(m => m.item_type === 'material').length, moves);
+  near(o.act_material, 0);
+});
+t('a product can be saved with a name and a price only', () => {
+  ok('saveProduct', { name: 'نيش كلاسيك', category: 'انتريهات', selling_price: 17000, lines: [] }); data();
+  const p = prod('نيش كلاسيك'); assert.strictEqual(p.lines.length, 0); assert.strictEqual(p.cost.warnings.length, 0); near(p.cost.profit, 17000);
+});
+t('items WITH pieces not produced: ask (ITEM_SHORT) — or deliver anyway without materials (direct)', () => {
+  const ply = mat('كونتر أرو 18 مم');
+  const r = ok('saveOrder', { customer: { name: 'عميل مباشر', phone: '01077778888' }, confirm: true,
+    items: [{ name: 'دولاب', qty: 1, unit_price: 12000, lines: [{ ltype: 'piece', name: 'جنب', material_id: ply.id, count: 2, length: 220, width: 60 }] }, { name: 'مرآة', qty: 1, unit_price: 1500 }] }); data();
+  const e = bad('deliverOrder', { id: r.result.id }, /ITEM_SHORT/);
+  assert.strictEqual(e.details.length, 1, 'only the item with pieces is asked about'); assert.strictEqual(e.details[0].name, 'دولاب');
+  data(); assert.strictEqual(ord(r.result.id).items[1].made_qty, 0, 'nothing written when refused');
+  const stock = mat('كونتر أرو 18 مم').stock;
+  ok('deliverOrder', { id: r.result.id, direct: true }); data();
+  const o = ord(r.result.id); assert.strictEqual(o.status, 'delivered'); near(mat('كونتر أرو 18 مم').stock, stock, 'no materials taken');
+  o.items.forEach(it => assert.strictEqual(it.out_item, 1));
 });
 t('new server code upgrades the database by itself on the first call (after a backup)', () => {
   delete G._props.SCHEMA_VERSION;

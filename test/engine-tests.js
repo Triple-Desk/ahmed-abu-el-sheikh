@@ -155,7 +155,7 @@ t('suggested price for target margin', () => {
   near(E.suggestedPrice_(1000, 0), 1000);
   near(E.suggestedPrice_(1000, 100), 0);
 });
-t('product with no lines warns', () => { assert.ok(E.productCost_({ selling_price: 1 }, [], M, SET).warnings.length); });
+t('product with no lines is fine: name + price only, no warning, profit = price', () => { const c = E.productCost_({ selling_price: 57000 }, [], M, SET); assert.strictEqual(c.warnings.length, 0); assert.strictEqual(c.total, 0); assert.strictEqual(c.profit, 57000); });
 
 console.log('\nOrders');
 t('mixed order: 2 wardrobes + 1 custom door; totals, discount, extras, allocation', () => {

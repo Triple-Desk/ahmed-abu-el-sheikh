@@ -97,10 +97,25 @@ function stmtTotals(info) {
   t.rem = t.total - t.paid;
   return t;
 }
+/** One order on the statement: its items (البنود) with their prices under the order title, then the order total. */
+function stmtOrderBlock(o, many) {
+  var items = o.items || [], priced = items.some(function (it) { return n(it.unit_price) > 0; }), agreed = hasAgreed_(o);
+  var h = '<div class="st-order"><div class="st-head"><b>' + esc(o.title || (items.length === 1 ? items[0].name : 'طلب')) + '</b><span class="faint">رقم <span class="num">' + nb(o.order_no) + '</span> · ' + docDate(o.order_date) + '</span></div>';
+  h += '<div class="st-lines">' + items.map(function (it) {
+    var q = n(it.qty), pr = n(it.unit_price);
+    return '<div class="st-line"><div class="st-name"><b>' + esc(it.name) + '</b>' + (q > 1 ? ' <span class="num st-q">× ' + fmt(q, 0) + '</span>' : '') + (it.spec ? '<div class="st-spec">' + esc(it.spec) + '</div>' : '') + '</div>' +
+      (priced ? '<div class="st-price">' + (pr > 0 ? imoney(q * pr) + (q > 1 ? '<div class="st-spec"><span class="num">' + fmt(q, 0) + ' × ' + fmt(pr, 2) + '</span></div>' : '') : '<span class="faint">—</span>') + '</div>' : '') + '</div>';
+  }).join('') + '</div>';
+  var diff = r2_(n(o.items_total) - n(o.total)), adj = (priced && agreed && diff > 0.009) || (!agreed && n(o.discount) > 0);
+  if (priced && agreed && diff > 0.009) h += '<div class="st-adj"><span>إجمالي البنود</span><span>' + imoney(o.items_total) + '</span></div><div class="st-adj"><span>خصم</span><span>− ' + imoney(diff) + '</span></div>';
+  else if (!agreed && n(o.discount) > 0) h += '<div class="st-adj"><span>إجمالي البنود</span><span>' + imoney(o.items_total) + '</span></div><div class="st-adj"><span>خصم</span><span>− ' + imoney(o.discount) + '</span></div>';
+  if (many || !priced || adj || o.status === 'cancelled') h += '<div class="st-amt' + (o.status === 'cancelled' ? ' void' : '') + '"><span>' + (many ? 'إجمالي الطلب' : agreed && !priced ? 'المبلغ المتفق عليه' : 'الإجمالي') + '</span><b>' + imoney(o.total) + '</b></div>';
+  return h + '</div>';
+}
 VIEWS.statement = function (param) {
   var info = stmtInfo(param);
   if (!info) { topbar('كشف الحساب', { back: 'customers' }); return emptyBox('receipt', 'مش موجود'); }
-  var c = info.c, t = stmtTotals(info), ids = {};
+  var c = info.c, t = stmtTotals(info), ids = {}, many = info.orders.length > 1;
   info.orders.forEach(function (o) { ids[o.id] = o; });
   var pays = (S.data.payments || []).filter(function (x) { return ids[x.order_id] && x.status !== 'void'; }).slice().reverse();
   topbar('كشف حساب ' + (c.name || ''), info.back);
@@ -109,19 +124,15 @@ VIEWS.statement = function (param) {
     '<button class="btn btn-soft" data-act="stmtImg" data-p="' + esc(param) + '">' + ic('image', 'sm') + 'حفظ الصورة</button>' +
     '<button class="btn btn-ghost" data-act="docPrint">' + ic('receipt', 'sm') + 'طباعة</button></div>';
   h += '<div class="doc stmt" id="doc">' + docHead('كشف حساب', '', null);
-  h += '<div class="doc-info"><div style="grid-column:span 2"><small>العميل</small><b>' + esc(c.name || '—') + '</b>' + (c.phone ? ' <span class="num" style="font-size:13px;color:var(--ink-2)">' + esc(c.phone) + '</span>' : '') + '</div>' +
+  h += '<div class="doc-info"><div style="grid-column:span 2"><small>العميل</small><b>' + esc(c.name || '—') + '</b>' + (c.phone ? '<div style="font-size:13px;color:var(--ink-2)"><span class="num">' + esc(c.phone) + '</span></div>' : '') + '</div>' +
     '<div><small>التاريخ</small><b>' + docDate(today()) + '</b></div></div>';
   if (!info.orders.length) h += '<div class="empty">مفيش طلبات مؤكدة لسه.</div>';
-  info.orders.forEach(function (o) {
-    h += '<div class="st-order"><div class="st-head"><b>' + esc(o.title || 'طلب') + '</b><span class="faint">رقم <span class="num">' + nb(o.order_no) + '</span> · ' + docDate(o.order_date) + '</span></div>' +
-      '<div class="st-items">' + (o.items || []).map(function (it) { return '<div><span>' + esc(it.name) + (n(it.qty) > 1 ? ' <span class="num">× ' + fmt(it.qty, 0) + '</span>' : '') + '</span>' + (it.spec ? '<span class="faint">' + esc(it.spec) + '</span>' : '') + '</div>'; }).join('') + '</div>' +
-      '<div class="st-amt"><span>' + (hasAgreed_(o) ? 'المبلغ المتفق عليه' : 'الإجمالي') + '</span><b>' + imoney(o.total) + '</b></div></div>';
-  });
-  if (pays.length) h += '<table class="t doc-table mt"><thead><tr><th>التاريخ</th><th>المدفوع</th><th class="n">المبلغ</th></tr></thead><tbody>' + pays.map(function (x) {
+  info.orders.forEach(function (o) { h += stmtOrderBlock(o, many); });
+  if (pays.length) h += '<div class="st-sub">المدفوعات</div><table class="t doc-table"><thead><tr><th>التاريخ</th><th>البيان</th><th class="n">المبلغ</th></tr></thead><tbody>' + pays.map(function (x) {
     var o = ids[x.order_id];
-    return '<tr><td>' + docDate(x.pay_date) + '</td><td>' + (PAYKIND_AR[x.kind] || '') + ' · ' + esc(PAY_AR[x.method] || '') + (info.orders.length > 1 ? ' <span class="faint">(' + esc(o.order_no) + ')</span>' : '') + '</td><td class="n">' + (n(x.amount) < 0 ? '− ' : '') + imoney(Math.abs(x.amount)) + '</td></tr>';
+    return '<tr><td>' + docDate(x.pay_date) + '</td><td>' + (PAYKIND_AR[x.kind] || '') + ' · ' + esc(PAY_AR[x.method] || '') + (many ? ' <span class="faint">(<span class="num">' + nb(o.order_no) + '</span>)</span>' : '') + '</td><td class="n">' + (n(x.amount) < 0 ? '− ' : '') + imoney(Math.abs(x.amount)) + '</td></tr>';
   }).join('') + '</tbody></table>';
-  h += '<div class="doc-sum">' + kv('إجمالي الحساب', imoney(t.total)) + kv('إجمالي المدفوع', imoney(t.paid)) +
+  h += '<div class="doc-sum">' + kv(many ? 'إجمالي الحساب' : 'الإجمالي', imoney(t.total)) + kv('إجمالي المدفوع', imoney(t.paid)) +
     '<div class="doc-due' + (t.rem <= 0.009 ? ' zero' : '') + '" style="font-size:20px;padding:14px 16px"><span>' + (t.rem < -0.009 ? 'ليك عندنا' : 'الباقي') + '</span><span>' + imoney(Math.abs(t.rem)) + '</span></div></div>' +
     (t.total > 0 && t.rem <= 0.009 ? '<div class="paid-mark">PAID</div>' : '');
   h += '<div class="doc-foot">' + esc(setting('invoice_note', 'شكرًا لثقتكم')) + '</div></div></div>';
@@ -130,8 +141,11 @@ VIEWS.statement = function (param) {
 function stmtText(info) {
   var c = info.c, t = stmtTotals(info), phone = setting('phone', '');
   return 'أهلاً ' + (c.name || '') + '\nده ملخص حسابك في ' + bizName() + ':\n' +
-    info.orders.map(function (o) { return 'طلب ' + o.order_no + (o.title ? ' — ' + o.title : '') + ': ' + fmt(o.total, 2) + ' ج.م'; }).join('\n') +
-    '\nالإجمالي: ' + fmt(t.total, 2) + ' ج.م\nالمدفوع: ' + fmt(t.paid, 2) + ' ج.م\n' + (t.rem < -0.009 ? 'ليك عندنا: ' + fmt(-t.rem, 2) : 'الباقي: ' + fmt(Math.max(0, t.rem), 2)) + ' ج.م\nشكرًا لثقتك' + (phone ? '\n' + phone : '');
+    info.orders.map(function (o) {
+      var lines = (o.items || []).map(function (it) { var q = n(it.qty), pr = n(it.unit_price); return '- ' + it.name + (q > 1 ? ' × ' + fmt(q, 0) : '') + (pr > 0 ? ': ' + fmt(q * pr, 2) + ' ج.م' : ''); });
+      return 'طلب ' + o.order_no + (o.title ? ' — ' + o.title : '') + '\n' + lines.join('\n') + '\nإجمالي الطلب: ' + fmt(o.total, 2) + ' ج.م';
+    }).join('\n\n') +
+    '\n\nالإجمالي: ' + fmt(t.total, 2) + ' ج.م\nالمدفوع: ' + fmt(t.paid, 2) + ' ج.م\n' + (t.rem < -0.009 ? 'ليك عندنا: ' + fmt(-t.rem, 2) : 'الباقي: ' + fmt(Math.max(0, t.rem), 2)) + ' ج.م\nشكرًا لثقتك' + (phone ? '\n' + phone : '');
 }
 function stmtName(info) { return 'Ahmed-Abu-El-Sheikh-Account-' + (info.one ? info.one.order_no : String(info.c.name || '').replace(/\s+/g, '-')) + '-' + today(); }
 function docPng() {
@@ -208,6 +222,8 @@ VIEWS.cutlist = function (id) {
 
 /* ---------- PDF & sharing ---------- */
 var H2C = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+var HTI = 'js/vendor/html-to-image.js?v=1.11.11';   // renders with the browser's own text engine (Arabic shaping, mixed numbers)
+var FONT_CSS = null;
 var JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
 var LOADED = {};
 function loadOne(src) {
@@ -219,10 +235,20 @@ function loadOne(src) {
   });
   return LOADED[src];
 }
+/** The on-screen document → canvas, drawn by the browser itself (exactly what is on screen, Arabic text joined correctly).
+    Falls back to html2canvas only if that fails on an old browser. */
 function docCanvas() {
   var el = document.getElementById('doc');
-  return loadOne(H2C).then(function () { return document.fonts && document.fonts.ready; })
-    .then(function () { return html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false }); });
+  return loadOne(HTI).then(function () { return document.fonts && document.fonts.ready; })
+    .then(function () {
+      if (FONT_CSS !== null) return FONT_CSS;
+      return window.htmlToImage.getFontEmbedCSS(el).then(function (css) { FONT_CSS = css || ''; return FONT_CSS; }, function () { return ''; });
+    })
+    .then(function (css) { return window.htmlToImage.toCanvas(el, { pixelRatio: 2, backgroundColor: '#ffffff', fontEmbedCSS: css }); })
+    .then(function (c) { if (!c || !(c.width > 0)) throw new Error('empty'); c.getContext('2d').getImageData(0, 0, 1, 1); return c; })
+    .catch(function () {
+      return loadOne(H2C).then(function () { return html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false }); });
+    });
 }
 /** The on-screen document → single-page PDF (base64 + blob). */
 function docPdf() {

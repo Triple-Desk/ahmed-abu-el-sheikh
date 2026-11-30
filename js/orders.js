@@ -106,18 +106,21 @@ VIEWS.orderEdit = function () {
 
   // items
   var est = draftEstimate(d);
-  h += '<div class="sect"><h2>القطع</h2><span class="grow"></span><button class="btn btn-soft btn-sm" data-act="odPickProduct">' + ic('sofa', 'sm') + 'من المنتجات</button></div>';
+  h += '<div class="sect"><h2>البنود</h2><span class="grow"></span><button class="btn btn-soft btn-sm" data-act="odPickProduct">' + ic('sofa', 'sm') + 'من المنتجات</button></div>';
+  h += '<details class="card pad mb bulk"' + (d.items.length ? '' : ' open') + '><summary><b>اكتب البنود بسرعة</b> <span class="faint">كل بند في سطر: الاسم والسعر</span></summary>' +
+    '<textarea class="inp mt" id="od_bulk" rows="4" maxlength="3000" placeholder="غرفة نوم 57000&#10;سفرة 25000&#10;نيش 17000&#10;غرفة أطفال 40000"></textarea>' +
+    '<div class="row mt"><button class="btn btn-primary btn-sm" data-act="odBulk">' + ic('plus', 'sm') + 'ضيف البنود</button><span class="faint">القطع والمقاسات اختيارية — تقدر تضيفها لأي بند بعدين.</span></div></details>';
   h += '<div class="chips mb" id="od_quick">' + quickItems().map(function (q) { return '<button class="chip" data-act="odQuick" data-v="' + esc(q) + '">+ ' + esc(q) + '</button>'; }).join('') +
     '<button class="chip" data-act="odQuick" data-v="">+ قطعة تانية</button></div>';
-  if (!d.items.length) h += '<div class="card empty"><div class="big">' + ic('sofa') + '</div>اضغط على القطعة اللي فوق (دولاب، سرير…) واكتب مقاسها، أو اختار من المنتجات المتسجلة.</div>';
+  if (!d.items.length) h += '<div class="card empty"><div class="big">' + ic('sofa') + '</div>اكتب البنود وأسعارها في الخانة اللي فوق، أو اضغط على بند (دولاب، سرير…)، أو اختار من المنتجات المتسجلة.</div>';
   else h += '<div class="card">' + d.items.map(function (it, i) {
     var e = est.items['i' + i] || {}, pieces = (it.lines || []).filter(function (l) { return l.ltype === 'piece'; }).length, nl = (it.lines || []).length;
     return '<div class="icard oi"><div class="oi-top"><input class="inp oi-name" maxlength="80" placeholder="القطعة" data-live="odi" data-i="' + i + '" data-f="name" value="' + esc(it.name) + '">' +
       '<div class="oi-qty"><label>العدد</label><input class="inp ltr" inputmode="numeric" data-live="odi" data-i="' + i + '" data-f="qty" value="' + esc(it.qty) + '"></div>' +
-      (n(it.made) > 0 ? '<span class="badge b-ok oi-del" title="اتسجل له تصنيع">اتصنع ' + fmt(it.made, 0) + '</span>' : '<button class="iconbtn sm oi-del" data-act="odDelItem" data-i="' + i + '" aria-label="حذف">' + ic('trash', 'sm') + '</button>') + '</div>' +
+      '<button class="iconbtn sm oi-del" data-act="odDelItem" data-i="' + i + '" aria-label="حذف">' + ic('trash', 'sm') + '</button></div>' +
       '<input class="inp mt" maxlength="200" placeholder="المقاس والتفاصيل (مثلاً: مقاس 270، عرض 50)" data-live="odi" data-i="' + i + '" data-f="spec" value="' + esc(it.spec) + '">' +
-      '<div class="oi-bot"><div class="oi-price"><label>سعر القطعة (اختياري)</label><input class="inp ltr" inputmode="decimal" placeholder="—" data-live="odi" data-i="' + i + '" data-f="unit_price" value="' + esc(it.unit_price) + '"></div>' +
-      '<button class="btn btn-ghost btn-sm" data-act="odEditItem" data-i="' + i + '">' + ic('cut', 'sm') + (nl ? pieces + ' قطعة مقاسات · تكلفة ' + money(e.unit_cost, 0) : 'المقاسات والخامات') + '</button>' +
+      '<div class="oi-bot"><div class="oi-price"><label>السعر' + (n(it.qty) > 1 ? ' للواحدة' : '') + '</label><input class="inp ltr" inputmode="decimal" placeholder="—" data-live="odi" data-i="' + i + '" data-f="unit_price" value="' + esc(it.unit_price) + '"></div>' +
+      '<button class="btn btn-ghost btn-sm" data-act="odEditItem" data-i="' + i + '">' + ic('cut', 'sm') + (nl ? pieces + ' قطعة مقاسات · تكلفة ' + money(e.unit_cost, 0) : 'القطع والخامات (اختياري)') + '</button>' +
       '<button class="iconbtn sm" data-act="odDupItem" data-i="' + i + '" aria-label="تكرار">' + ic('copy', 'sm') + '</button></div></div>';
   }).join('') + '</div>';
   h += '<div class="field mt"><label>تفاصيل الاتفاق (بتظهر للعميل في الفاتورة)</label><textarea class="inp" maxlength="500" rows="3" data-live="od" data-f="notes" placeholder="مثلاً: خشب زان، لون جوز، التركيب على الورشة">' + esc(d.notes) + '</textarea></div>';
@@ -148,7 +151,9 @@ VIEWS.orderEdit = function () {
 
   h += '</div><div class="sticky"><div id="od_sum"></div><div id="od_need" class="mt"></div>' +
     (locked ? '<button class="btn btn-primary btn-block mt" data-lockable data-act="odSave">' + ic('save', 'sm') + 'حفظ التعديلات</button>' +
-      '<div class="faint mt">التكلفة المتوقعة بتتحسب بالأسعار اللي اتثبتت وقت التأكيد (والخامات الجديدة بسعر النهارده).</div>'
+      '<div class="faint mt">التكلفة المتوقعة بتتحسب بالأسعار اللي اتثبتت وقت التأكيد (والخامات الجديدة بسعر النهارده).</div>' +
+      (d.status === 'delivered' ? '<div class="callout info mt">' + ic('truck', 'sm') + '<div>الطلب اتسلم — التعديل هيظبط الحسابات بس، ومخزن الخامات والمنتجات مش هيتحرك.</div></div>' : '') +
+      (d.status === 'cancelled' ? '<div class="callout info mt">' + ic('x', 'sm') + '<div>الطلب ملغي — التعديل هيتحفظ والطلب هيفضل ملغي.</div></div>' : '')
       : '<div class="grid g2 mt"><button class="btn btn-ghost" data-lockable data-act="odSave">' + ic('save', 'sm') + 'حفظ كعرض سعر</button><button class="btn btn-primary" data-lockable data-act="odConfirm">' + ic('check', 'sm') + 'تأكيد الطلب</button></div>' +
       '<div class="faint mt">التأكيد بيسجل المدفوع ويثبّت الأسعار. الخامات مش بتتخصم من المخزن غير لما تصرفها أو تسجل تصنيع.</div>') + '</div></div>';
   return h;
@@ -168,7 +173,7 @@ function odCalc() {
     kv(locked ? 'المدفوع' : 'المدفوع دلوقتي', money(paid)) + '<div class="kv total"><span>' + (rem < -0.009 ? 'ليه عندنا' : 'الباقي على العميل') + '</span><span class="' + (rem > 0.009 ? 'neg' : 'pos') + '">' + money(Math.abs(rem)) + '</span></div>' +
     '<div class="lbl2 mt">للورشة بس</div>' + kv('خامات', '− ' + money(e.material_cost)) + kv('مصنعية وشغل بره', '− ' + money(e.labor_cost)) + (e.extra_cost ? kv('مصاريف الطلب', '− ' + money(e.extra_cost)) : '') +
     '<div class="kv total big"><span>الربح المتوقع</span><span class="' + profitCls(e.profit) + '">' + money(e.profit) + '</span></div>' + kv('هامش الربح', pct(e.margin)) +
-    (noCost ? '<div class="callout info mt">' + ic('cut', 'sm') + '<div>' + noCost + ' قطعة من غير مقاسات وخامات — تكلفتها مش محسوبة. تقدر تضيفها بعدين من "المقاسات والخامات".</div></div>' : '') +
+    (noCost ? '<div class="callout info mt">' + ic('cut', 'sm') + '<div>' + noCost + ' بند من غير قطع وخامات — تكلفته مش محسوبة (الربح = سعره كله). تقدر تضيف القطع أو المصنعية بعدين لو حبيت.</div></div>' : '') +
     (e.warnings.length ? '<div class="callout warn mt">' + ic('alert', 'sm') + '<div>' + e.warnings.slice(0, 5).map(esc).join('<br>') + '</div></div>' : '') + '</div>';
   var nd = document.getElementById('od_need');
   if (nd) nd.innerHTML = needTable(e.materials.map(function (x) { return { m: mm[x.material_id], need: x.gross, issued: 0, sheets: x.sheets }; }), 'الخامات المطلوبة للطلب');
@@ -211,13 +216,34 @@ ACT.odQuick = function (el) {
   var i = S.draft.items.length - 1, f = document.querySelector('[data-live=odi][data-i="' + i + '"][data-f=' + (name ? 'spec' : 'name') + ']');
   if (f) { f.focus(); if (f.scrollIntoView) f.scrollIntoView({ block: 'center' }); }
 };
+/** "غرفة نوم 57000" per line → items (name + price; "× 2" for a quantity). Arabic or English digits. */
+function parseBulkItems(text) {
+  return String(text || '').split(/\r?\n/).map(function (raw) {
+    var line = digits2(raw).replace(/\s+/g, ' ').trim();
+    if (!line) return null;
+    var qty = 1, mq = line.match(/(?:^|\s)(?:×|x|X|\*)\s*(\d+)(?=\s|$)/);
+    if (mq) { qty = Math.max(1, parseInt(mq[1], 10)); line = (line.slice(0, mq.index) + ' ' + line.slice(mq.index + mq[0].length)).replace(/\s+/g, ' ').trim(); }
+    var mp = line.match(/^(.*?)[\s:=\-–—]*(\d[\d,]*(?:\.\d+)?)\s*(?:ج\.?\s?م\.?|جنيه|ج)?\.?$/), name = line, price = '';
+    if (mp && mp[1].trim()) { name = mp[1].replace(/[\s:=\-–—]+$/, '').trim(); price = mp[2].replace(/,/g, ''); }
+    return name ? { name: name.slice(0, 80), qty: qty, price: price } : null;
+  }).filter(Boolean);
+}
+function digits2(s) { return String(s).replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[۰-۹]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); }).replace(/[٬،]/g, ',').replace(/٫/g, '.'); }
+ACT.odBulk = function () {
+  var box = document.getElementById('od_bulk'), list = parseBulkItems(box ? box.value : '');
+  if (!list.length) { toast('اكتب بند في كل سطر — مثلاً: غرفة نوم 57000', 'err'); if (box) box.focus(); return; }
+  var d = S.draft;
+  d.items = d.items.filter(function (it) { return String(it.name).trim() || String(it.spec).trim() || (it.lines || []).length || String(it.unit_price).trim(); });
+  list.forEach(function (x) { var it = blankItem(x.name); it.qty = x.qty; it.unit_price = x.price; d.items.push(it); });
+  render(); toast('اتضاف ' + list.length + ' بند', 'ok');
+};
 ACT.odEditItem = function (el) { var i = +el.getAttribute('data-i'); startItemEditor('order', S.draft.items[i], i); };
 ACT.odCustomItem = function () { startItemEditor('order', null, -1); };
 ACT.odDupItem = function (el) { var i = +el.getAttribute('data-i'); var c = JSON.parse(JSON.stringify(S.draft.items[i])); c.image = null; delete c.id; c.made = 0; S.draft.items.splice(i + 1, 0, c); render(); };
 ACT.odDelItem = function (el) {
   var i = +el.getAttribute('data-i'), it = S.draft.items[i];
   if (!String(it.name).trim() && !String(it.spec).trim() && !(it.lines || []).length) { S.draft.items.splice(i, 1); render(); return; }
-  confirmBox('حذف القطعة', 'هتشيل "' + esc(it.name || 'القطعة') + '" من الطلب.', 'حذف', true).then(function (y) { if (y) { S.draft.items.splice(i, 1); render(); } });
+  confirmBox('حذف البند', 'هتشيل "' + esc(it.name || 'البند') + '" من الطلب' + (n(it.made) > 0 ? ' (اتسجل له تصنيع — المخزن مش هيتحرك)' : '') + ' والحسابات هتتظبط.', 'حذف', true).then(function (y) { if (y) { S.draft.items.splice(i, 1); render(); } });
 };
 ACT.odPickProduct = function () {
   var list = prods().filter(isActive);
@@ -231,7 +257,7 @@ function ppList(q) {
   q = String(q || '').toLowerCase();
   var list = prods().filter(function (p) { return isActive(p) && (!q || (p.name + ' ' + (p.category || '')).toLowerCase().indexOf(q) >= 0); });
   el.innerHTML = '<div class="card list" style="box-shadow:none">' + list.map(function (p) {
-    return '<div class="li" data-act="odAddProduct" data-p="' + esc(p.id) + '"><div class="avatar">' + initials(p.name) + picImg(p.image_url) + '</div><div class="grow"><div class="main-t">' + esc(p.name) + '</div><div class="faint">' + esc(p.category || '') + ' · ' + p.lines.length + ' سطر · تكلفة ' + money(p.cost.total, 0) + '</div></div><div class="end"><b>' + money(p.selling_price, 0) + '</b>' + (n(p.stock) > 0 ? '<div class="faint pos">جاهز ' + fmt(p.stock, 0) + '</div>' : '') + '</div></div>';
+    return '<div class="li" data-act="odAddProduct" data-p="' + esc(p.id) + '"><div class="avatar">' + initials(p.name) + picImg(p.image_url) + '</div><div class="grow"><div class="main-t">' + esc(p.name) + '</div><div class="faint">' + esc(p.category || '') + (p.lines.length ? ' · ' + p.lines.length + ' سطر · تكلفة ' + money(p.cost.total, 0) : ' · بالسعر بس') + '</div></div><div class="end"><b>' + money(p.selling_price, 0) + '</b>' + (n(p.stock) > 0 ? '<div class="faint pos">جاهز ' + fmt(p.stock, 0) + '</div>' : '') + '</div></div>';
   }).join('') + '</div>';
 }
 LIVE.ppq = function (t) { ppList(t.value); };
@@ -356,7 +382,8 @@ VIEWS.order = function (id) {
     h += '<button class="btn btn-primary full" data-lockable data-act="ordDeliver" data-p="' + esc(o.id) + '">' + ic('truck', 'sm') + 'تسليم للعميل</button>' +
       '<button class="btn btn-soft" data-act="ordPay" data-p="' + esc(o.id) + '">' + ic('money', 'sm') + 'تسجيل دفعة</button>' + stmtBtn(o) +
       '<button class="btn btn-soft" data-act="ordEdit" data-p="' + esc(o.id) + '">' + ic('edit', 'sm') + 'تعديل الطلب</button><button class="btn btn-soft" data-act="nav" data-v="doc" data-p="' + esc(o.id) + '">' + ic('receipt', 'sm') + 'الفاتورة</button>' +
-      '<button class="btn btn-ghost" data-act="ordIssue" data-p="' + esc(o.id) + '">' + ic('out', 'sm') + 'صرف خامات</button><button class="btn btn-ghost" data-act="ordProduce" data-p="' + esc(o.id) + '">' + ic('saw', 'sm') + 'تسجيل تصنيع</button>';
+      ((o.lines || []).length || (o.issued || []).length ? '<button class="btn btn-ghost" data-act="ordIssue" data-p="' + esc(o.id) + '">' + ic('out', 'sm') + 'صرف خامات</button>' : '') +
+      (makeable(o).length ? '<button class="btn btn-ghost" data-act="ordProduce" data-p="' + esc(o.id) + '">' + ic('saw', 'sm') + 'تسجيل تصنيع</button>' : '');
     if (st === 'confirmed') h += '<button class="btn btn-ghost" data-lockable data-act="ordStatus" data-s="production" data-p="' + esc(o.id) + '">' + ic('play', 'sm') + 'بدأ التصنيع</button>';
     if (st === 'production' || st === 'confirmed') h += '<button class="btn btn-ghost" data-lockable data-act="ordStatus" data-s="ready" data-p="' + esc(o.id) + '">' + ic('flag', 'sm') + 'جاهز للتسليم</button>';
     if (st === 'ready') h += '<button class="btn btn-ghost" data-lockable data-act="ordStatus" data-s="production" data-p="' + esc(o.id) + '">' + ic('undo', 'sm') + 'رجوع للتصنيع</button>';
@@ -366,16 +393,16 @@ VIEWS.order = function (id) {
   if (st !== 'quote' && st !== 'cancelled') h += '<button class="btn btn-ghost" data-act="ordCost" data-p="' + esc(o.id) + '">' + ic('coins', 'sm') + 'تكلفة فعلية</button>';
   h += '<button class="btn btn-ghost" data-act="nav" data-v="cutlist" data-p="' + esc(o.id) + '">' + ic('cut', 'sm') + 'كشف تقطيع</button>';
   if (st !== 'quote' && st !== 'cancelled' && st !== 'delivered') h += '<button class="btn btn-ghost" data-lockable data-act="ordReopen" data-p="' + esc(o.id) + '">' + ic('undo', 'sm') + 'رجوع لعرض سعر</button>';
-  if (st === 'cancelled') { h += '<button class="btn btn-soft" data-act="nav" data-v="doc" data-p="' + esc(o.id) + '">' + ic('receipt', 'sm') + 'الفاتورة</button>'; if ((o.issued || []).some(function (x) { return x.qty > 1e-9; })) h += '<button class="btn btn-ghost" data-act="ordReturn" data-p="' + esc(o.id) + '">' + ic('in', 'sm') + 'مرتجع خامات</button>'; }
+  if (st === 'cancelled') { h += '<button class="btn btn-soft" data-act="ordEdit" data-p="' + esc(o.id) + '">' + ic('edit', 'sm') + 'تعديل الطلب</button><button class="btn btn-soft" data-act="nav" data-v="doc" data-p="' + esc(o.id) + '">' + ic('receipt', 'sm') + 'الفاتورة</button>'; if ((o.issued || []).some(function (x) { return x.qty > 1e-9; })) h += '<button class="btn btn-ghost" data-act="ordReturn" data-p="' + esc(o.id) + '">' + ic('in', 'sm') + 'مرتجع خامات</button>'; }
   if (st !== 'cancelled') h += '<button class="btn btn-ghost full" style="color:var(--bad)" data-lockable data-act="ordCancel" data-p="' + esc(o.id) + '">' + ic('x', 'sm') + 'إلغاء الطلب</button>';
   h += '</div>';
 
   // items
   h += '<div class="sect"><h2>البنود</h2></div><div class="card">' + (o.items || []).map(function (it) {
-    var made = n(it.made_qty), out = n(it.out_item) + n(it.out_product), q = n(it.qty);
-    var prog = st === 'quote' || st === 'cancelled' ? '' : '<div class="calc"><span class="badge ' + (made >= q ? 'b-ok' : made > 0 ? 'b-warn' : 'b-gray') + '">اتصنع <span class="num">' + fmt(made, 0) + '/' + fmt(q, 0) + '</span></span>' +
+    var made = Math.min(n(it.made_qty), n(it.qty)), out = n(it.out_item) + n(it.out_product), q = n(it.qty), hasLines = itemHasLines(o, it);
+    var prog = st === 'quote' || st === 'cancelled' ? '' : !hasLines && !(n(it.made_qty) > 0) && !out ? '<div class="calc"><span class="badge b-gray">من غير تصنيع — بيتسلّم على طول</span></div>' : '<div class="calc"><span class="badge ' + (made >= q ? 'b-ok' : made > 0 ? 'b-warn' : 'b-gray') + '">اتصنع <span class="num">' + fmt(made, 0) + '/' + fmt(q, 0) + '</span></span>' +
       (out ? '<span class="badge b-ok">اتسلم <span class="num">' + fmt(out, 0) + '</span></span>' : '') +
-      (open && made < q ? '<button class="link" data-act="ordProduceItem" data-p="' + esc(o.id) + '" data-i="' + esc(it.id) + '">+ تسجيل تصنيع</button>' : '') + '</div>';
+      (open && made < q && hasLines ? '<button class="link" data-act="ordProduceItem" data-p="' + esc(o.id) + '" data-i="' + esc(it.id) + '">+ تسجيل تصنيع</button>' : '') + '</div>';
     var uc = st === 'quote' ? null : n(it.est_unit_cost);
     return '<div class="icard"><div class="between"><div style="min-width:0"><b>' + esc(it.name) + '</b>' + (it.spec ? '<div class="faint">' + esc(it.spec) + '</div>' : '') + (it.notes ? '<div class="faint">' + esc(it.notes) + '</div>' : '') + '</div>' +
       '<div style="text-align:left;flex:none">' + (n(it.unit_price) > 0 ? '<b>' + money(q * n(it.unit_price), 0) + '</b><div class="faint"><span class="num">' + fmt(q, 0) + '</span> × ' + money(it.unit_price, 0) + '</div>' : '<b>العدد <span class="num">' + fmt(q, 0) + '</span></b>') + (uc !== null && uc > 0 ? '<div class="faint">تكلفة القطعة ' + money(uc, 0) + '</div>' : '') + '</div></div>' + prog +
@@ -394,7 +421,7 @@ VIEWS.order = function (id) {
 
   // money
   var agreed = hasAgreed_(o);
-  h += '<div class="card pad"><div class="between"><b style="font-size:17px">الحساب</b>' + (st !== 'cancelled' ? '<button class="link" data-act="ordEdit" data-p="' + esc(o.id) + '">تعديل الاتفاق</button>' : '') + '</div><div class="mt">' +
+  h += '<div class="card pad"><div class="between"><b style="font-size:17px">الحساب</b><button class="link" data-act="ordEdit" data-p="' + esc(o.id) + '">تعديل الاتفاق</button></div><div class="mt">' +
     (agreed ? '' : kv('قيمة البنود', money(o.items_total)) + (n(o.discount) ? kv('الخصم', '− ' + money(o.discount)) : '')) +
     '<div class="kv total"><span>' + (agreed ? 'المبلغ المتفق عليه' : 'الإجمالي') + '</span><span>' + money(o.total) + '</span></div>' +
     (st !== 'quote' ? kv('المدفوع', money(o.paid)) + '<div class="kv total big"><span>' + (n(o.remaining) < -0.009 ? 'ليه عندنا' : 'الباقي على العميل') + '</span><span class="' + (n(o.remaining) > 0.009 ? 'neg' : 'pos') + '">' + money(Math.abs(n(o.remaining))) + '</span></div>' : '') + '</div>';
@@ -461,9 +488,13 @@ ACT.ordDeliver = function (el) {
 function deliverShort(o, e, date) {
   var r1 = rid();
   modal({ title: 'في قطع لسه متسجلش تصنيعها', body: '<div class="callout warn mb">' + ic('alert', 'sm') + '<div>القطع دي مش متسجلة إنها اتصنعت:</div></div>' + shortTable(e.details) +
-    '<div class="callout info mt">' + ic('saw', 'sm') + '<div>"سجّل التصنيع وسلّم" هيصرف خاماتها من المخزن حسب المقاسات (بعد ما يتأكد إن الخامات كلها كفاية — لو مش كفاية مش هيتكتب أي حاجة) وبعدين يسلّم.</div></div>',
-    footer: '<button class="btn btn-ghost" data-act="closeModal">رجوع</button><button class="btn btn-primary" data-lockable id="psGo">' + ic('saw', 'sm') + 'سجّل التصنيع وسلّم</button>',
+    '<div class="callout info mt">' + ic('saw', 'sm') + '<div>"سجّل التصنيع وسلّم" هيصرف خاماتها من المخزن حسب المقاسات (بعد ما يتأكد إن الخامات كلها كفاية — لو مش كفاية مش هيتكتب أي حاجة) وبعدين يسلّم.<br>"سلّم من غير خصم خامات" بيسلّم على طول ومش بيلمس مخزن الخامات.</div></div>',
+    footer: '<button class="btn btn-ghost" data-act="closeModal">رجوع</button><button class="btn btn-soft" data-lockable id="psDirect">' + ic('truck', 'sm') + 'سلّم من غير خصم خامات</button><button class="btn btn-primary" data-lockable id="psGo">' + ic('saw', 'sm') + 'سجّل التصنيع وسلّم</button>',
     mount: function () {
+      var r2 = rid();
+      document.getElementById('psDirect').onclick = function () {
+        run('deliverOrder', { id: o.id, date: date, direct: true }, { rid: r2, ok: 'اتسلم الطلب' }).then(function (r) { if (r) { closeModal(); render(); } });
+      };
       document.getElementById('psGo').onclick = function () {
         run('deliverOrder', { id: o.id, date: date, produce: true }, { rid: r1, ok: 'اتسجل التصنيع واتسلم الطلب', onErr: function (e2) { if (e2.code === 'MATERIAL_SHORT') { showShort(e2, 'الخامات مش كفاية للقطع الناقصة'); return true; } } })
           .then(function (r) { if (r) { closeModal(); render(); } });
@@ -626,10 +657,13 @@ ACT.mlGo = function () {
 };
 
 /* ----- production from the order page ----- */
+function itemHasLines(o, it) { return (o.lines || []).some(function (l) { return l.item_id === it.id; }); }
+/** Items that still need production (only items with pieces/materials — the rest are delivered directly). */
+function makeable(o) { return (o.items || []).filter(function (x) { return n(x.made_qty) < n(x.qty) && itemHasLines(o, x); }); }
 ACT.ordProduce = function (el) {
   var o = orderById(el.getAttribute('data-p'));
-  var it = (o.items || []).find(function (x) { return n(x.made_qty) < n(x.qty); });
-  if (!it) return toast('كل البنود اتسجل تصنيعها', 'ok');
+  var it = makeable(o)[0];
+  if (!it) return toast('مفيش بنود محتاجة تسجيل تصنيع', 'ok');
   produceItemModal(o, it);
 };
 ACT.ordProduceItem = function (el) {
@@ -647,7 +681,7 @@ function itemMaterials(o, it, k) {
 function produceItemModal(o, it) {
   var remain = n(it.qty) - n(it.made_qty);
   var anyIssued = (o.issued || []).some(function (x) { return x.qty > 1e-9; });
-  var sel = '<div class="field"><label>البند</label><select class="inp" id="pi_item" data-change="piItem">' + (o.items || []).filter(function (x) { return n(x.made_qty) < n(x.qty); }).map(function (x) {
+  var sel = '<div class="field"><label>البند</label><select class="inp" id="pi_item" data-change="piItem">' + makeable(o).map(function (x) {
     return '<option value="' + esc(x.id) + '"' + (x.id === it.id ? ' selected' : '') + '>' + esc(x.name) + ' (باقي ' + fmt(n(x.qty) - n(x.made_qty), 0) + ')</option>'; }).join('') + '</select></div>' +
     '<div class="grid g2"><div class="field"><label>عدد القطع اللي خلصت</label><input class="inp ltr" id="pi_qty" inputmode="numeric" value="' + remain + '" data-live="piQty"></div>' +
     '<div class="field"><label>&nbsp;</label><label class="switch" style="height:48px"><input type="checkbox" id="pi_take" data-change="piTake"' + (anyIssued ? '' : ' checked') + '>اصرف خاماتها دلوقتي</label></div></div>' +

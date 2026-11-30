@@ -15,7 +15,7 @@ var APP = {
   TZ: 'Africa/Cairo',
   KEEP_BACKUPS: 30,
   MAX_WRITES_PER_MIN: 90,
-  VERSION: '1.1.0'
+  VERSION: '1.2.0'
 };
 
 var SCHEMA = {
@@ -901,16 +901,17 @@ function markInvoicesStale_(pred) {
 /**
  * Create / edit an order. Items are custom: catalog pieces are COPIED into the order and can be edited for this
  * customer without touching the catalog. Item prices are optional when the order has an agreed total
- * (المبلغ المتفق عليه). A quote is rewritten freely. A confirmed / in-production / ready / delivered order can be
- * edited too (the owner keeps full control of what was agreed): items keep their ids (production and delivery
- * records stay linked), produced/delivered pieces can't disappear, and the estimated cost is recomputed with the
- * prices frozen at confirmation (new materials at today's price).
+ * (المبلغ المتفق عليه). Pieces / materials are optional: an item can be just a name and a price.
+ * ANY order can be edited at any time — quote, confirmed, in production, ready, delivered or cancelled (owner's
+ * decision 2026-11-30: full control, the system only recomputes). Items keep their ids (production and delivery
+ * records stay linked); the estimated cost is recomputed with the prices frozen at confirmation (new materials at
+ * today's price). Editing never moves stock: on a delivered order, added items / extra quantity count as delivered
+ * directly, and removed items / lower quantities are only dropped from the order.
  */
 function saveOrder_(p) {
   var isNew = !p.id, order = null;
   if (!isNew) {
     order = must_('Orders', p.id, 'الطلب');
-    if (order.status === 'cancelled') throw new Error('الطلب ملغي — مينفعش يتعدل');
   }
   var locked = !isNew && order.status !== 'quote', delivered = locked && order.status === 'delivered';
   var items = Array.isArray(p.items) ? p.items : [];
@@ -933,21 +934,6 @@ function saveOrder_(p) {
       lines: vLines_(it.lines || [], name)
     };
   });
-  if (locked) {                                    // pieces already made / delivered must stay covered
-    var kept = {};
-    parsed.forEach(function (it) {
-      if (!it.keep) { if (delivered) throw new Error('الطلب اتسلم — مينفعش تزوّد بنود عليه. اعمل طلب جديد للحاجات الزيادة.'); return; }
-      kept[it.keep.id] = true;
-      var made = num_(it.keep.made_qty), out = num_(it.keep.out_item) + num_(it.keep.out_product);
-      if (delivered && it.qty !== num_(it.keep.qty)) throw new Error(it.name + ': الطلب اتسلم — مينفعش تغيّر الكمية');
-      if (it.qty < Math.max(made, out)) throw new Error(it.name + ': اتصنع/اتسلم منه ' + Math.max(made, out) + ' — الكمية مينفعش تقل عن كده');
-    });
-    oldItems.forEach(function (it) {
-      if (kept[it.id]) return;
-      if (delivered) throw new Error('الطلب اتسلم — مينفعش تشيل بنود منه');
-      if (num_(it.made_qty) > 0 || num_(it.out_item) + num_(it.out_product) > 0) throw new Error('"' + it.name + '" اتسجل له تصنيع — مينفعش يتشال من الطلب');
-    });
-  }
   var waste = {};
   if (p.waste && typeof p.waste === 'object') Object.keys(p.waste).forEach(function (k) {
     if (p.waste[k] === '' || p.waste[k] === null || p.waste[k] === undefined) return;
@@ -972,6 +958,10 @@ function saveOrder_(p) {
     var row = { id: it.keep ? it.keep.id : newId_('OI'), order_id: id, product_id: it.product_id, name: it.name, category: it.category, spec: it.spec,
       qty: it.qty, unit_price: it.unit_price, labor_json: JSON.stringify(it.labor), notes: it.notes, image_id: it.image_id, sort: i + 1 };
     if (!it.keep) { row.est_unit_cost = ''; row.est_unit_material = ''; row.est_unit_labor = ''; row.made_qty = 0; row.out_item = 0; row.out_product = 0; row.created_at = t; }
+    if (delivered) {                               // a delivered order stays fully delivered (no stock moves on edits)
+      var outP = Math.min(it.keep ? num_(it.keep.out_product) : 0, it.qty);
+      row.out_product = outP; row.out_item = it.qty - outP; row.made_qty = it.qty - outP;
+    }
     row._keep = !!it.keep;
     itemRows.push(row);
     it.lines.forEach(function (l) { l.id = newId_('OL'); l.order_id = id; l.item_id = row.id; lineRows.push(l); });
@@ -1285,32 +1275,44 @@ function deliveryPlan_(o) {
 }
 
 /**
- * Delivery (التسليم): finished pieces leave the products store now. If pieces are missing and
- * p.produce is true, the missing pieces are produced first from their pieces (materials are checked for
- * ALL of them before anything is written — nothing changes if they are short).
+ * Delivery (التسليم): finished pieces leave the products store now.
+ * Items without pieces/materials (just a name and a price) need no production: they are delivered directly.
+ * Items WITH pieces that were not recorded as produced: refused (ITEM_SHORT) unless
+ *   p.produce — produce them first from their pieces (materials are checked for ALL of them before anything is
+ *               written — nothing changes if they are short), or
+ *   p.direct  — deliver them anyway without taking materials from the store (owner's full control).
  */
 function deliverOrder_(p) {
   var o = must_('Orders', p.id, 'الطلب');
   if (OPEN_STATUSES.indexOf(o.status) === -1) throw new Error('التسليم بيكون لطلب متأكد ولسه متسلمش');
-  var plan = deliveryPlan_(o);
-  var short = plan.filter(function (x) { return x.short > 0; });
+  var plan = deliveryPlan_(o), lbi0 = linesByItem_(o.id);
+  var direct = plan.filter(function (x) { return x.short > 0 && (p.direct === true || !(lbi0[x.item.id] || []).length); });
+  var short = plan.filter(function (x) { return x.short > 0 && direct.indexOf(x) === -1; });
   if (short.length && p.produce !== true) {
     throw err_('في قطع لسه متسجلش تصنيعها', 'ITEM_SHORT', short.map(function (x) { return { item_id: x.item.id, name: x.item.name, need: x.need, ready: x.fromItem + x.fromProduct, short: x.short }; }));
   }
-  var date = vDate_(p.date);
-  if (short.length) {
-    var snap = snapshotOf_(o), lbi = linesByItem_(o.id), mById = byId_('Materials'), settings = settingsObj_(), all = [], per = [];
+  var date = vDate_(p.date), per = [];
+  if (short.length) {                              // check ALL materials before writing anything
+    var snap = snapshotOf_(o), lbi = linesByItem_(o.id), mById = byId_('Materials'), settings = settingsObj_(), all = [];
     short.forEach(function (x) {
       var need = materialsForUnits_(lbi[x.item.id] || [], x.short, mById, settings, snap.waste || {});
       per.push({ x: x, mats: need.map(function (n) { return { material_id: n.material_id, qty: n.qty }; }) });
       need.forEach(function (n) { all.push({ material_id: n.material_id, qty: n.qty }); });
     });
     checkStock_(all);
-    per.forEach(function (z) {
-      produceForItem_(o, z.x.item, z.x.short, z.mats, date, 'تصنيع وتسليم');
-      o = must_('Orders', o.id);
-    });
-    plan = deliveryPlan_(o);
+  }
+  direct.forEach(function (x) {                    // ready without production: no materials leave the store
+    var made = num_(x.item.made_qty) + x.short;
+    update_('OrderItems', x.item.id, { made_qty: made });
+    movement_({ date: date, item_type: 'item', item_id: x.item.id, item_name: x.item.name, type: 'MAKE', qty: x.short, unit_cost: 0, value: 0,
+                stock_after: made - num_(x.item.out_item), order_id: o.id, ref_type: 'order', ref_id: o.id, notes: o.order_no + ' من غير تصنيع' });
+  });
+  per.forEach(function (z) {
+    o = must_('Orders', o.id);
+    produceForItem_(o, z.x.item, z.x.short, z.mats, date, 'تصنيع وتسليم');
+  });
+  if (direct.length || per.length) {
+    o = must_('Orders', o.id); plan = deliveryPlan_(o);
     if (plan.some(function (x) { return x.short > 0; })) throw new Error('حصلت مشكلة في تجهيز القطع');
   }
   plan.forEach(function (x) {
@@ -1331,7 +1333,8 @@ function deliverOrder_(p) {
   });
   update_('Orders', o.id, { status: 'delivered', delivered_at: now_(), stock_out: true, invoice_sig: '', updated_at: now_() });
   log_('deliver', 'Order', o.id, o.order_no);
-  return { id: o.id, produced: short.map(function (x) { return { name: x.item.name, qty: x.short }; }) };
+  return { id: o.id, produced: short.map(function (x) { return { name: x.item.name, qty: x.short }; }),
+           direct: direct.map(function (x) { return { name: x.item.name, qty: x.short }; }) };
 }
 
 /** Cancel (from any status). Delivered pieces come back to the store exactly once. Optional refund. */
