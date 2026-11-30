@@ -210,8 +210,9 @@ function api(action, payload, requestId) {
 }
 function setBusy(on) { S.busy = on; document.getElementById('busybar').classList.toggle('on', !!on); }
 /** Run a write once; buttons locked while running; the same requestId on retry never duplicates. */
-/* Writes that need server 1.1.0 (agreed totals, editing payments, customer payments) wait until it is live. */
-var NEEDS_SERVER = { saveOrder: '1.2.0', deliverOrder: '1.2.0', addCustomerPayment: '1.1.0', editPayment: '1.1.0', confirmOrder: '1.1.0' };
+/* Writes that need server 1.1.0 (agreed totals, editing payments, customer payments) wait until it is live.
+   1.2.0 features (direct delivery, edits after delivery) degrade to the old server's messages until it is updated. */
+var NEEDS_SERVER = { saveOrder: '1.1.0', addCustomerPayment: '1.1.0', editPayment: '1.1.0', confirmOrder: '1.1.0' };
 function verLess(a, b) { a = String(a || '0').split('.').map(Number); b = String(b).split('.').map(Number); for (var i = 0; i < 3; i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0); } return false; }
 function run(action, payload, opts) {
   opts = opts || {};
