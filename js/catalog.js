@@ -205,7 +205,7 @@ function startItemEditor(mode, src, idx) {
       image_id: src.image_id || '', image_url: src.image_url || src.preview || '', image: src.image || null, removeImage: false,
       item_id: src.id || '', made: src.made || 0 };
   }
-  if (mode !== 'product' && !S.idraft.lines.length && !src.id && !src.name) S.idraft.lines.push(newPiece());   // a product can be just a name and a price
+  // no piece row is added by itself: products and order items can be just a name and a price (pieces are optional)
   go('itemEdit');
 }
 function lastMaterial(type) {
@@ -351,13 +351,15 @@ function ieLinesPayload(d) {
   var out = [], err = '';
   d.lines.forEach(function (l, i) {
     if (err) return;
+    var blank = function (v) { return v === undefined || v === null || String(v).trim() === ''; };
+    if (l.ltype === 'piece' ? blank(l.name) && blank(l.length) && blank(l.width) && blank(l.thickness) && blank(l.notes) : blank(l.qty) && blank(l.name)) return;   // empty row = not used
     var m = matById(l.material_id);
     if (!m) { err = 'اختار الخامة في السطر ' + (i + 1); return; }
     var x = { ltype: l.ltype, name: l.name, material_id: l.material_id, notes: l.notes || '' };
     if (l.ltype === 'piece') {
-      ['count', 'length', 'width', 'thickness'].forEach(function (k) { var v = parseIn(l[k]); if (isNaN(v)) err = 'رقم غير صحيح في السطر ' + (i + 1); x[k] = v === '' ? '' : v; });
+      ['count', 'length', 'width', 'thickness'].forEach(function (k) { var v = parseIn(l[k]); if (isNaN(v)) err = 'السطر ' + (i + 1) + ': اكتب المقاسات أرقام بس (بالسنتيمتر) — أو امسح السطر لو مش محتاجه'; x[k] = v === '' ? '' : v; });
     } else { var q = parseIn(l.qty); if (isNaN(q) || !(q > 0)) err = 'اكتب الكمية في السطر ' + (i + 1); x.qty = q; x.unit = l.unit || unitsFor_(m)[0]; }
-    if (!err) { var chk = lineNet_(Object.assign({}, x, { count: n(x.count), length: n(x.length), width: n(x.width), thickness: n(x.thickness), qty: n(x.qty) }), m); if (chk.error) err = (l.name || m.name) + ': ' + chk.error; }
+    if (!err) { var chk = lineNet_(Object.assign({}, x, { count: n(x.count), length: n(x.length), width: n(x.width), thickness: n(x.thickness), qty: n(x.qty) }), m); if (chk.error) err = (l.name || m.name) + ': ' + chk.error + ' — أو امسح السطر لو مش محتاجه'; }
     out.push(x);
   });
   return err ? { error: err } : { lines: out };

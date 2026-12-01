@@ -108,8 +108,8 @@ VIEWS.orderEdit = function () {
   var est = draftEstimate(d);
   h += '<div class="sect"><h2>البنود</h2><span class="grow"></span><button class="btn btn-soft btn-sm" data-act="odPickProduct">' + ic('sofa', 'sm') + 'من المنتجات</button></div>';
   h += '<details class="card pad mb bulk"' + (d.items.length ? '' : ' open') + '><summary><b>اكتب البنود بسرعة</b> <span class="faint">كل بند في سطر: الاسم والسعر</span></summary>' +
-    '<textarea class="inp mt" id="od_bulk" rows="4" maxlength="3000" placeholder="غرفة نوم 57000&#10;سفرة 25000&#10;نيش 17000&#10;غرفة أطفال 40000"></textarea>' +
-    '<div class="row mt"><button class="btn btn-primary btn-sm" data-act="odBulk">' + ic('plus', 'sm') + 'ضيف البنود</button><span class="faint">القطع والمقاسات اختيارية — تقدر تضيفها لأي بند بعدين.</span></div></details>';
+    '<textarea class="inp mt" id="od_bulk" rows="4" maxlength="3000" data-live="odbulk" placeholder="غرفة نوم 57000&#10;سفرة 25000&#10;4 أبواب تجليد / 3 شباك / حلق باب">' + esc(d.bulk || '') + '</textarea>' +
+    '<div class="row mt"><button class="btn btn-primary btn-sm" data-act="odBulk">' + ic('plus', 'sm') + 'ضيف البنود</button><span class="faint">السعر اختياري · الرقم في الأول = العدد · افصل البنود بسطر جديد أو "/" · القطع والمقاسات اختيارية.</span></div></details>';
   h += '<div class="chips mb" id="od_quick">' + quickItems().map(function (q) { return '<button class="chip" data-act="odQuick" data-v="' + esc(q) + '">+ ' + esc(q) + '</button>'; }).join('') +
     '<button class="chip" data-act="odQuick" data-v="">+ قطعة تانية</button></div>';
   if (!d.items.length) h += '<div class="card empty"><div class="big">' + ic('sofa') + '</div>اكتب البنود وأسعارها في الخانة اللي فوق، أو اضغط على بند (دولاب، سرير…)، أو اختار من المنتجات المتسجلة.</div>';
@@ -195,6 +195,7 @@ LIVE.odp = function (t) { S.draft.pay[t.getAttribute('data-f')] = t.value; odCal
 CHANGE.odpm = function (t) { S.draft.pay.method = t.value; };
 LIVE.ode = function (t) { S.draft.extras[+t.getAttribute('data-i')][t.getAttribute('data-f')] = t.value; odCalc(); };
 LIVE.odw = function (t) { S.draft.waste[t.getAttribute('data-m')] = t.value; odCalc(); };
+LIVE.odbulk = function (t) { S.draft.bulk = t.value; };
 LIVE.odc = function (t) { S.draft.customer[t.getAttribute('data-f')] = t.value; odSuggest(); };
 CHANGE.odFull = function (t) { S.draft.full_sheets = t.checked; odCalc(); };
 function odSuggest() {
@@ -216,26 +217,44 @@ ACT.odQuick = function (el) {
   var i = S.draft.items.length - 1, f = document.querySelector('[data-live=odi][data-i="' + i + '"][data-f=' + (name ? 'spec' : 'name') + ']');
   if (f) { f.focus(); if (f.scrollIntoView) f.scrollIntoView({ block: 'center' }); }
 };
-/** "غرفة نوم 57000" per line → items (name + price; "× 2" for a quantity). Arabic or English digits. */
+/** Free text → items. One item per line or between "/" (not inside sizes like 90/210).
+    "غرفة نوم 57000" → name + price · "4ابواب تجليد" / "4 أبواب" / "أبواب × 4" → quantity · price is per piece and optional
+    (a last number under 500 without "ج" stays in the name — it is usually a size).
+    Arabic or English digits, thousands commas and "ج.م / جنيه" are understood. */
 function parseBulkItems(text) {
-  return String(text || '').split(/\r?\n/).map(function (raw) {
-    var line = digits2(raw).replace(/\s+/g, ' ').trim();
+  var parts = [];
+  String(text || '').split(/\r?\n/).forEach(function (raw) {
+    digits2(raw).replace(/(\d)\s*\/\s*(\d)/g, '$1⁄$2').split('/').forEach(function (p) { parts.push(p.replace(/⁄/g, '/')); });
+  });
+  return parts.map(function (part) {
+    var line = part.replace(/\s+/g, ' ').trim();
     if (!line) return null;
     var qty = 1, mq = line.match(/(?:^|\s)(?:×|x|X|\*)\s*(\d+)(?=\s|$)/);
     if (mq) { qty = Math.max(1, parseInt(mq[1], 10)); line = (line.slice(0, mq.index) + ' ' + line.slice(mq.index + mq[0].length)).replace(/\s+/g, ' ').trim(); }
-    var mp = line.match(/^(.*?)[\s:=\-–—]*(\d[\d,]*(?:\.\d+)?)\s*(?:ج\.?\s?م\.?|جنيه|ج)?\.?$/), name = line, price = '';
-    if (mp && mp[1].trim()) { name = mp[1].replace(/[\s:=\-–—]+$/, '').trim(); price = mp[2].replace(/,/g, ''); }
+    else {
+      var lead = line.match(/^(\d{1,2})\s*(?:×|x|X|\*)?\s*(?=[^\d\s.,×xX*])/);
+      if (lead && parseInt(lead[1], 10) >= 1) { qty = parseInt(lead[1], 10); line = line.slice(lead[0].length).trim(); }
+    }
+    // a number at the end is the price when it has "ج/جنيه" or is 500+ (smaller numbers are usually sizes: "طبلية ١٢٠")
+    var mp = line.match(/^(.*?)[\s:=\-–—]*(\d[\d,]*(?:\.\d+)?)\s*(ج\.?\s?م\.?|جنيه|ج)?\.?$/), name = line, price = '';
+    if (mp && mp[1].trim() && /[^\d\s]/.test(mp[1]) && (mp[3] || Number(mp[2].replace(/,/g, '')) >= 500)) { name = mp[1].replace(/[\s:=\-–—]+$/, '').trim(); price = mp[2].replace(/,/g, ''); }
     return name ? { name: name.slice(0, 80), qty: qty, price: price } : null;
   }).filter(Boolean);
 }
-function digits2(s) { return String(s).replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[۰-۹]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); }).replace(/[٬،]/g, ',').replace(/٫/g, '.'); }
-ACT.odBulk = function () {
-  var box = document.getElementById('od_bulk'), list = parseBulkItems(box ? box.value : '');
-  if (!list.length) { toast('اكتب بند في كل سطر — مثلاً: غرفة نوم 57000', 'err'); if (box) box.focus(); return; }
-  var d = S.draft;
+function digits2(s) { return String(s).replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/[۰-۹]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); }).replace(/(\d)[٬،](?=\d{3})/g, '$1,').replace(/٫/g, '.'); }
+/** Text still waiting in "اكتب البنود بسرعة" becomes items (also when saving without pressing "ضيف البنود"). */
+function absorbBulk() {
+  var d = S.draft, box = document.getElementById('od_bulk'), text = box ? box.value : (d.bulk || ''), list = parseBulkItems(text);
+  if (!list.length) return 0;
   d.items = d.items.filter(function (it) { return String(it.name).trim() || String(it.spec).trim() || (it.lines || []).length || String(it.unit_price).trim(); });
   list.forEach(function (x) { var it = blankItem(x.name); it.qty = x.qty; it.unit_price = x.price; d.items.push(it); });
-  render(); toast('اتضاف ' + list.length + ' بند', 'ok');
+  d.bulk = ''; if (box) box.value = '';
+  return list.length;
+}
+ACT.odBulk = function () {
+  var k = absorbBulk();
+  if (!k) { toast('اكتب بند في كل سطر — مثلاً: غرفة نوم 57000', 'err'); var box = document.getElementById('od_bulk'); if (box) box.focus(); return; }
+  render(); toast('اتضاف ' + k + ' بند', 'ok');
 };
 ACT.odEditItem = function (el) { var i = +el.getAttribute('data-i'); startItemEditor('order', S.draft.items[i], i); };
 ACT.odCustomItem = function () { startItemEditor('order', null, -1); };
@@ -249,7 +268,7 @@ ACT.odPickProduct = function () {
   var list = prods().filter(isActive);
   modal({ title: 'اختار منتج', wide: true, body: '<div class="search mb"><input class="inp" id="pp_q" placeholder="ابحث…" data-live="ppq">' + ic('search', 'sm') + '</div><div id="pp_list"></div>' +
     (list.length ? '' : emptyBox('sofa', 'لسه مفيش منتجات في الكتالوج', 'newProduct', 'منتج جديد')) +
-    '<button class="btn btn-ghost btn-block mt" data-act="odCustomItem">' + ic('plus', 'sm') + 'قطعة جديدة بالمقاسات والخامات</button>',
+    '<button class="btn btn-ghost btn-block mt" data-act="odCustomItem">' + ic('plus', 'sm') + 'بند جديد (القطع والخامات اختيارية)</button>',
     mount: function () { ppList(''); } });
 };
 function ppList(q) {
@@ -265,11 +284,13 @@ ACT.odAddProduct = function (el) { S.draft.items.push(itemFromProduct(prodById(e
 
 function odPayload() {
   var d = S.draft, err = '';
+  if (absorbBulk()) render();                     // typed items count even if "ضيف البنود" wasn't pressed
   var list = d.items.filter(function (it) { return String(it.name).trim() || String(it.spec).trim() || (it.lines || []).length || String(it.unit_price).trim(); });
-  if (!list.length) { toast('ضيف قطعة واحدة على الأقل', 'err'); return null; }
+  if (!list.length && String(d.title || '').trim()) { d.items = [blankItem(String(d.title).trim())]; list = d.items; render(); }
+  if (!list.length) { toast('اكتب البنود الأول — الاسم والسعر (السعر اختياري)', 'err'); var b = document.getElementById('od_bulk'); if (b) { b.closest('details').open = true; b.focus(); } return null; }
   var items = list.map(function (it, i) {
     var lp = ieLinesPayload({ lines: it.lines || [] }), nm = String(it.name || '').trim();
-    if (!nm && !err) err = 'اكتب اسم القطعة رقم ' + (i + 1);
+    if (!nm && !err) err = 'اكتب اسم البند رقم ' + (i + 1);
     if (lp.error && !err) err = nm + ': ' + lp.error;
     var q = parseIn(it.qty), pr = parseIn(it.unit_price);
     if ((!(q >= 1) || Math.floor(q) !== q) && !err) err = (nm || 'القطعة') + ': العدد لازم رقم صحيح';
